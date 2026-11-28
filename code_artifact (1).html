@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>店舗スタッフ共有カレンダー</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+                    },
+                    colors: {
+                        // モノトーン設計トークン
+                        mono: {
+                            bg: '#FFFFFF',
+                            surface: '#F8F9FA',
+                            subtle: '#F3F4F6',
+                            border: '#E5E7EB',
+                            text: '#111827',
+                            muted: '#6B7280',
+                            light: '#9CA3AF',
+                        },
+                        // カテゴリーアクセントカラー
+                        cat: {
+                            truck: '#F97316',      // キッチンカー出店: オレンジ
+                            truckBg: '#FFF7ED',
+                            truckBorder: '#FDBA74',
+                            truckText: '#C2410C',
+                            charter: '#06B6D4',    // 貸し切り予約: ターコイズブルー
+                            charterBg: '#ECFEFF',
+                            charterBorder: '#67E8F9',
+                            charterText: '#0E7490',
+                            event: '#8B5CF6',      // イベント出店: バイオレット
+                            eventBg: '#F5F3FF',
+                            eventBorder: '#C4B5FD',
+                            eventText: '#5B21B6',
+                            other: '#6B7280',      // その他: グレー
+                            otherBg: '#F3F4F6',
+                            otherBorder: '#D1D5DB',
+                            otherText: '#374151',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #D1D5DB;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9CA3AF;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        * {
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* モバイルボトムシート & PCモーダルアニメーション */
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0.5; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.97); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .modal-sheet {
+            animation: slideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @media (min-width: 640px) {
+            .modal-sheet {
+                animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            }
+        }
+
+        /* カレンダーセル高さ */
+        .calendar-cell {
+            min-height: 90px;
+        }
+        @media (min-width: 768px) {
+            .calendar-cell {
+                min-height: 122px;
+            }
+        }
+
+        /* スワイプ削除用トランジション */
+        .swipe-card-inner {
+            transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+            touch-action: pan-y;
+        }
+        .swipe-card-inner.dragging {
+            transition: none;
+        }
+    </style>
+</head>
+<body class="bg-mono-surface text-mono-text antialiased selection:bg-gray-200 selection:text-gray-900 flex flex-col min-h-screen">
+
+    <!-- トップヘッダー -->
+    <header class="bg-mono-bg border-b border-mono-border sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-3 sm:px-6 py-3">
+            <!-- 上段: タイトル & ステータス & 月切り替え -->
+            <div class="flex items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-lg bg-mono-text text-white flex items-center justify-center shadow-xs">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <rect x="3" y="4" width="18" height="18" rx="3" ry="3"></rect>
+                            <line x1="16" y1="2" x2="16" y2="6"></line>
+                            <line x1="8" y1="2" x2="8" y2="6"></line>
+                            <line x1="3" y1="10" x2="21" y2="10"></line>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-mono-text leading-tight">STAFF SCHEDULE</h1>
+                        <div class="flex items-center gap-1.5 text-[11px] text-mono-muted">
+                            <span id="syncIndicator" class="w-2 h-2 rounded-full bg-gray-400 animate-pulse"></span>
+                            <span id="syncStatusText">読み込み中...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 月切り替えコントロール -->
+                <div class="flex items-center gap-1 sm:gap-2 bg-mono-surface border border-mono-border rounded-xl p-1">
+                    <button id="prevMonthBtn" type="button" aria-label="前月" class="p-2 rounded-lg hover:bg-mono-bg active:bg-mono-subtle text-mono-text transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path>
+                        </svg>
+                    </button>
+                    <button id="currentMonthLabel" type="button" class="px-2 sm:px-3 py-1 text-sm sm:text-base font-bold tracking-tight text-mono-text min-w-[105px] sm:min-w-[125px] text-center hover:bg-mono-bg rounded-lg transition">
+                        2026年 11月
+                    </button>
+                    <button id="nextMonthBtn" type="button" aria-label="翌月" class="p-2 rounded-lg hover:bg-mono-bg active:bg-mono-subtle text-mono-text transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <button id="todayBtn" type="button" class="px-3 py-2 text-xs sm:text-sm font-semibold bg-mono-bg border border-mono-border rounded-xl hover:bg-mono-subtle active:scale-95 transition text-mono-text shadow-2xs">
+                    今日
+                </button>
+            </div>
+
+            <!-- 下段: カテゴリーフィルターチップ -->
+            <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                <span class="text-xs font-medium text-mono-muted shrink-0 mr-1">絞り込み:</span>
+                
+                <button type="button" data-filter="all" class="filter-chip active shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border bg-mono-text text-white border-mono-text">
+                    <span>すべて</span>
+                    <span id="count-all" class="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 text-white">0</span>
+                </button>
+
+                <button type="button" data-filter="truck" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border bg-mono-bg text-mono-text border-mono-border hover:bg-mono-surface">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cat-truck"></span>
+                    <span>キッチンカー出店</span>
+                    <span id="count-truck" class="text-[10px] px-1.5 py-0.2 rounded-full bg-mono-subtle text-mono-muted">0</span>
+                </button>
+
+                <button type="button" data-filter="charter" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border bg-mono-bg text-mono-text border-mono-border hover:bg-mono-surface">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cat-charter"></span>
+                    <span>貸し切り予約</span>
+                    <span id="count-charter" class="text-[10px] px-1.5 py-0.2 rounded-full bg-mono-subtle text-mono-muted">0</span>
+                </button>
+
+                <button type="button" data-filter="event" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border bg-mono-bg text-mono-text border-mono-border hover:bg-mono-surface">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cat-event"></span>
+                    <span>イベント出店</span>
+                    <span id="count-event" class="text-[10px] px-1.5 py-0.2 rounded-full bg-mono-subtle text-mono-muted">0</span>
+                </button>
+
+                <button type="button" data-filter="other" class="filter-chip shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 border bg-mono-bg text-mono-text border-mono-border hover:bg-mono-surface">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cat-other"></span>
+                    <span>その他</span>
+                    <span id="count-other" class="text-[10px] px-1.5 py-0.2 rounded-full bg-mono-subtle text-mono-muted">0</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインカレンダーエリア -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-2 sm:px-6 py-3 sm:py-5 flex flex-col">
+        <div class="bg-mono-bg border border-mono-border rounded-2xl shadow-xs overflow-hidden flex-1 flex flex-col">
+            <!-- 曜日ヘッダー（モノトーン階調） -->
+            <div class="grid grid-cols-7 border-b border-mono-border bg-mono-surface text-center">
+                <div class="py-2.5 text-xs font-bold text-mono-muted tracking-wider">日</div>
+                <div class="py-2.5 text-xs font-semibold text-mono-text tracking-wider">月</div>
+                <div class="py-2.5 text-xs font-semibold text-mono-text tracking-wider">火</div>
+                <div class="py-2.5 text-xs font-semibold text-mono-text tracking-wider">水</div>
+                <div class="py-2.5 text-xs font-semibold text-mono-text tracking-wider">木</div>
+                <div class="py-2.5 text-xs font-semibold text-mono-text tracking-wider">金</div>
+                <div class="py-2.5 text-xs font-bold text-mono-muted tracking-wider">土</div>
+            </div>
+
+            <!-- 日付グリッド -->
+            <div id="calendarGrid" class="grid grid-cols-7 flex-1 divide-x divide-y divide-mono-border bg-mono-bg">
+                <!-- JSで動的に描画 -->
+            </div>
+        </div>
+
+        <!-- 凡例＆操作ヒント -->
+        <div class="mt-3 px-2 flex flex-wrap items-center justify-between gap-2 text-xs text-mono-muted">
+            <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-cat-truck inline-block"></span>
+                    <span>キッチンカー出店</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-cat-charter inline-block"></span>
+                    <span>貸し切り予約</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-cat-event inline-block"></span>
+                    <span>イベント出店</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3 h-3 rounded-sm bg-cat-other inline-block"></span>
+                    <span>その他</span>
+                </div>
+            </div>
+            <p class="text-[11px] text-mono-light">日付をタップして予定の確認・追加・削除ができます</p>
+        </div>
+    </main>
+
+    <!-- 日付詳細・予定追加/編集モーダル -->
+    <div id="dayModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true">
+        <div id="modalBackdrop" class="fixed inset-0 bg-black/40 backdrop-blur-[1px] transition-opacity"></div>
+
+        <div class="fixed inset-0 flex items-end sm:items-center justify-center pointer-events-none sm:p-4">
+            <div class="modal-sheet pointer-events-auto w-full sm:max-w-lg bg-mono-bg rounded-t-3xl sm:rounded-2xl shadow-2xl border border-mono-border flex flex-col max-h-[92vh] overflow-hidden">
+                
+                <!-- モバイル用ドラッグインジケーター -->
+                <div class="sm:hidden pt-2.5 pb-1 flex justify-center">
+                    <div class="w-10 h-1 rounded-full bg-gray-300"></div>
+                </div>
+
+                <!-- モーダルヘッダー -->
+                <div class="px-5 py-3.5 border-b border-mono-border flex items-center justify-between bg-mono-bg">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <p class="text-[11px] font-semibold uppercase tracking-wider text-mono-muted">SCHEDULE</p>
+                            <span id="modalHolidayBadge" class="hidden px-2 py-0.5 rounded bg-mono-subtle text-[10px] font-medium text-mono-muted">祝日</span>
+                        </div>
+                        <h2 id="modalDateTitle" class="text-lg sm:text-xl font-bold text-mono-text">2026年11月28日 (土)</h2>
+                    </div>
+                    <button id="closeModalBtn" type="button" aria-label="閉じる" class="p-2 rounded-full hover:bg-mono-subtle text-mono-muted hover:text-mono-text transition">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- スクロールエリア -->
+                <div class="p-5 overflow-y-auto space-y-6 flex-1">
+                    
+                    <!-- 1. 登録済みの予定一覧（右上に編集＆削除ボタン直接配置 + 左スワイプ削除対応） -->
+                    <section id="dayEventsSection">
+                        <div class="flex items-center justify-between mb-2.5">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-mono-muted">登録済みの予定</h3>
+                            <span id="dayEventCount" class="text-xs font-medium text-mono-muted">0件</span>
+                        </div>
+                        <div id="dayEventsList" class="space-y-2.5">
+                            <!-- 予定カードがここに挿入される -->
+                        </div>
+                    </section>
+
+                    <hr class="border-mono-border">
+
+                    <!-- 2. 新規予定追加 / 編集フォーム -->
+                    <section id="eventFormSection">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 id="formModeTitle" class="text-sm font-bold text-mono-text flex items-center gap-1.5">
+                                <span class="w-5 h-5 rounded-full bg-mono-text text-white text-xs flex items-center justify-center">+</span>
+                                <span>新しい予定を追加</span>
+                            </h3>
+                            <button id="cancelEditBtn" type="button" class="hidden text-xs font-semibold text-mono-muted hover:text-mono-text underline">
+                                新規追加に戻す
+                            </button>
+                        </div>
+
+                        <form id="eventForm" class="space-y-4">
+                            <input type="hidden" id="editingEventId" value="">
+
+                            <!-- カテゴリー選択（4種類） -->
+                            <div>
+                                <label class="block text-xs font-semibold text-mono-muted mb-1.5">カテゴリー（色分け） <span class="text-red-500">*</span></label>
+                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="category" value="truck" class="peer sr-only" checked>
+                                        <div class="p-2.5 rounded-xl border-2 border-mono-border bg-mono-bg peer-checked:border-cat-truck peer-checked:bg-cat-truckBg transition text-center flex flex-col items-center justify-center gap-1 h-full">
+                                            <span class="w-3.5 h-3.5 rounded-full bg-cat-truck shadow-2xs"></span>
+                                            <span class="text-[11px] font-bold text-mono-text leading-tight">キッチンカー出店</span>
+                                        </div>
+                                    </label>
+
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="category" value="charter" class="peer sr-only">
+                                        <div class="p-2.5 rounded-xl border-2 border-mono-border bg-mono-bg peer-checked:border-cat-charter peer-checked:bg-cat-charterBg transition text-center flex flex-col items-center justify-center gap-1 h-full">
+                                            <span class="w-3.5 h-3.5 rounded-full bg-cat-charter shadow-2xs"></span>
+                                            <span class="text-[11px] font-bold text-mono-text leading-tight">貸し切り予約</span>
+                                        </div>
+                                    </label>
+
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="category" value="event" class="peer sr-only">
+                                        <div class="p-2.5 rounded-xl border-2 border-mono-border bg-mono-bg peer-checked:border-cat-event peer-checked:bg-cat-eventBg transition text-center flex flex-col items-center justify-center gap-1 h-full">
+                                            <span class="w-3.5 h-3.5 rounded-full bg-cat-event shadow-2xs"></span>
+                                            <span class="text-[11px] font-bold text-mono-text leading-tight">イベント出店</span>
+                                        </div>
+                                    </label>
+
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="category" value="other" class="peer sr-only">
+                                        <div class="p-2.5 rounded-xl border-2 border-mono-border bg-mono-bg peer-checked:border-cat-other peer-checked:bg-cat-otherBg transition text-center flex flex-col items-center justify-center gap-1 h-full">
+                                            <span class="w-3.5 h-3.5 rounded-full bg-cat-other shadow-2xs"></span>
+                                            <span class="text-[11px] font-bold text-mono-text leading-tight">その他</span>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- 貸し切り予約専用パネル（選択時のみ展開：時間 + 大人 / 中高生 / 小学生 / 未就学児） -->
+                            <div id="charterDetailsPanel" class="hidden p-3.5 rounded-2xl bg-cat-charterBg/75 border border-cat-charterBorder space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-1.5 text-xs font-bold text-cat-charterText">
+                                        <span class="w-2 h-2 rounded-full bg-cat-charter"></span>
+                                        <span>貸し切り予約詳細（時間・人数区分）</span>
+                                    </div>
+                                    <span id="charterTotalGuests" class="text-[11px] font-bold text-cat-charterText bg-white/80 px-2 py-0.5 rounded-full">合計 0名</span>
+                                </div>
+
+                                <!-- 何時から -->
+                                <div>
+                                    <label for="charterStartTime" class="block text-[11px] font-semibold text-mono-text mb-1">何時から</label>
+                                    <input type="time" id="charterStartTime" class="w-full px-3 py-2 text-sm font-semibold bg-mono-bg border border-cat-charterBorder rounded-xl focus:outline-none focus:border-cat-charter">
+                                </div>
+
+                                <!-- 人数4区分（大人・中高生・小学生・未就学児） -->
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <!-- 大人 -->
+                                    <div class="bg-mono-bg p-2 rounded-xl border border-cat-charterBorder">
+                                        <label for="charterAdults" class="block text-[11px] font-bold text-mono-text mb-1">大人（名）</label>
+                                        <div class="flex items-center justify-between gap-1">
+                                            <button type="button" data-stepper="charterAdults" data-delta="-1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">-</button>
+                                            <input type="number" id="charterAdults" min="0" max="200" value="0" class="charter-count-input w-full text-center text-sm font-bold text-mono-text focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+                                            <button type="button" data-stepper="charterAdults" data-delta="1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">+</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- 中高生 -->
+                                    <div class="bg-mono-bg p-2 rounded-xl border border-cat-charterBorder">
+                                        <label for="charterJuniorHigh" class="block text-[11px] font-bold text-mono-text mb-1">中高生（名）</label>
+                                        <div class="flex items-center justify-between gap-1">
+                                            <button type="button" data-stepper="charterJuniorHigh" data-delta="-1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">-</button>
+                                            <input type="number" id="charterJuniorHigh" min="0" max="200" value="0" class="charter-count-input w-full text-center text-sm font-bold text-mono-text focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+                                            <button type="button" data-stepper="charterJuniorHigh" data-delta="1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">+</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- 小学生 -->
+                                    <div class="bg-mono-bg p-2 rounded-xl border border-cat-charterBorder">
+                                        <label for="charterElementary" class="block text-[11px] font-bold text-mono-text mb-1">小学生（名）</label>
+                                        <div class="flex items-center justify-between gap-1">
+                                            <button type="button" data-stepper="charterElementary" data-delta="-1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">-</button>
+                                            <input type="number" id="charterElementary" min="0" max="200" value="0" class="charter-count-input w-full text-center text-sm font-bold text-mono-text focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+                                            <button type="button" data-stepper="charterElementary" data-delta="1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">+</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- 未就学児 -->
+                                    <div class="bg-mono-bg p-2 rounded-xl border border-cat-charterBorder">
+                                        <label for="charterPreschool" class="block text-[11px] font-bold text-mono-text mb-1">未就学児（名）</label>
+                                        <div class="flex items-center justify-between gap-1">
+                                            <button type="button" data-stepper="charterPreschool" data-delta="-1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">-</button>
+                                            <input type="number" id="charterPreschool" min="0" max="200" value="0" class="charter-count-input w-full text-center text-sm font-bold text-mono-text focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+                                            <button type="button" data-stepper="charterPreschool" data-delta="1" class="w-8 h-8 rounded-lg bg-mono-subtle text-sm font-bold text-mono-text hover:bg-gray-200 active:scale-95 transition">+</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- タイトル -->
+                            <div>
+                                <label for="eventTitle" class="block text-xs font-semibold text-mono-muted mb-1">予定タイトル <span class="text-red-500">*</span></label>
+                                <input type="text" id="eventTitle" required placeholder="例：〇〇マルシェ出店 / △△様 貸し切り予約" 
+                                    class="w-full px-3.5 py-2.5 text-sm bg-mono-surface border border-mono-border rounded-xl focus:outline-none focus:bg-mono-bg focus:border-mono-text transition">
+                            </div>
+
+                            <!-- 通常の時間帯（貸し切り以外のときに表示） -->
+                            <div id="standardTimeField">
+                                <label class="block text-xs font-semibold text-mono-muted mb-1">時間帯（任意）</label>
+                                <div class="flex items-center gap-1.5">
+                                    <input type="time" id="eventStartTime" class="w-full px-2.5 py-2 text-sm bg-mono-surface border border-mono-border rounded-xl focus:outline-none focus:bg-mono-bg focus:border-mono-text transition">
+                                    <span class="text-mono-muted text-xs">〜</span>
+                                    <input type="time" id="eventEndTime" class="w-full px-2.5 py-2 text-sm bg-mono-surface border border-mono-border rounded-xl focus:outline-none focus:bg-mono-bg focus:border-mono-text transition">
+                                </div>
+                            </div>
+
+                            <!-- 担当者（4名の複数選択トグルボタン） -->
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label class="block text-xs font-semibold text-mono-muted">担当者（複数選択可） <span class="text-red-500">*</span></label>
+                                    <span class="text-[11px] text-mono-light">タップして選択</span>
+                                </div>
+                                <div id="staffSelectorGroup" class="grid grid-cols-4 gap-1.5">
+                                    <button type="button" data-staff="ひろき" class="staff-btn py-2 px-2 rounded-xl border border-mono-border bg-mono-bg text-mono-text text-xs font-bold transition flex items-center justify-center gap-1 select-none hover:bg-mono-surface">
+                                        <span class="staff-check hidden text-[10px]">✓</span>
+                                        <span>ひろき</span>
+                                    </button>
+                                    <button type="button" data-staff="しんき" class="staff-btn py-2 px-2 rounded-xl border border-mono-border bg-mono-bg text-mono-text text-xs font-bold transition flex items-center justify-center gap-1 select-none hover:bg-mono-surface">
+                                        <span class="staff-check hidden text-[10px]">✓</span>
+                                        <span>しんき</span>
+                                    </button>
+                                    <button type="button" data-staff="りょうや" class="staff-btn py-2 px-2 rounded-xl border border-mono-border bg-mono-bg text-mono-text text-xs font-bold transition flex items-center justify-center gap-1 select-none hover:bg-mono-surface">
+                                        <span class="staff-check hidden text-[10px]">✓</span>
+                                        <span>りょうや</span>
+                                    </button>
+                                    <button type="button" data-staff="かなめ" class="staff-btn py-2 px-2 rounded-xl border border-mono-border bg-mono-bg text-mono-text text-xs font-bold transition flex items-center justify-center gap-1 select-none hover:bg-mono-surface">
+                                        <span class="staff-check hidden text-[10px]">✓</span>
+                                        <span>かなめ</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- メモ・詳細 -->
+                            <div>
+                                <label for="eventMemo" class="block text-xs font-semibold text-mono-muted mb-1">メモ・共有事項（任意）</label>
+                                <textarea id="eventMemo" rows="2" placeholder="仕込み量、準備物、コース内容、注意事項など" 
+                                    class="w-full px-3.5 py-2 text-sm bg-mono-surface border border-mono-border rounded-xl focus:outline-none focus:bg-mono-bg focus:border-mono-text transition resize-none"></textarea>
+                            </div>
+
+                            <!-- 登録 / 保存ボタン -->
+                            <div class="pt-1">
+                                <button type="submit" id="submitEventBtn" class="w-full py-3.5 px-4 rounded-xl text-sm font-bold text-white bg-mono-text hover:bg-gray-800 active:scale-[0.99] transition shadow-sm">
+                                    この内容で登録する
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- トースト通知 -->
+    <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] pointer-events-none flex flex-col items-center gap-2"></div>
+
+    <!-- アプリケーションロジック & Firebase リアルタイム同期 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. 状態管理 & 設定定数
+        // ==========================================
+        const STAFF_LIST = ['ひろき', 'しんき', 'りょうや', 'かなめ'];
+
+        const CATEGORIES = {
+            truck: {
+                label: 'キッチンカー出店',
+                badgeBg: 'bg-cat-truck',
+                badgeText: 'text-white',
+                softBg: 'bg-cat-truckBg',
+                softBorder: 'border-cat-truckBorder',
+                softText: 'text-cat-truckText',
+                dot: 'bg-cat-truck'
+            },
+            charter: {
+                label: '貸し切り予約',
+                badgeBg: 'bg-cat-charter',
+                badgeText: 'text-white',
+                softBg: 'bg-cat-charterBg',
+                softBorder: 'border-cat-charterBorder',
+                softText: 'text-cat-charterText',
+                dot: 'bg-cat-charter'
+            },
+            event: {
+                label: 'イベント出店',
+                badgeBg: 'bg-cat-event',
+                badgeText: 'text-white',
+                softBg: 'bg-cat-eventBg',
+                softBorder: 'border-cat-eventBorder',
+                softText: 'text-cat-eventText',
+                dot: 'bg-cat-event'
+            },
+            other: {
+                label: 'その他',
+                badgeBg: 'bg-cat-other',
+                badgeText: 'text-white',
+                softBg: 'bg-cat-otherBg',
+                softBorder: 'border-cat-otherBorder',
+                softText: 'text-cat-otherText',
+                dot: 'bg-cat-other'
+            }
+        };
+
+        let currentYear = new Date().getFullYear();
+        let currentMonth = new Date().getMonth();
+        let selectedDateStr = null;
+        let activeFilter = 'all';
+        let selectedStaffSet = new Set();
+        let eventsData = [];
+        let armedDeleteId = null; // 2段階ワンクリック削除の確認用ID
+        let armedDeleteTimer = null;
+
+        // Firebase関連
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'store-shared-calendar';
+        const COLLECTION_NAME = 'shared_store_events';
+
+        // ==========================================
+        // 2. 日本の祝日判定ロジック（控えめなグレー表示用）
+        // ==========================================
+        function getJapaneseHolidayName(year, month, day) {
+            const m = month + 1;
+            const date = new Date(year, month, day);
+            const dow = date.getDay();
+
+            const vernalEquinoxDay = Math.floor(20.8431 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4));
+            const autumnalEquinoxDay = Math.floor(23.2488 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4));
+
+            const baseHoliday = (checkM, checkD) => {
+                if (checkM === 1 && checkD === 1) return '元日';
+                if (checkM === 1 && new Date(year, 0, checkD).getDay() === 1 && Math.floor((checkD - 1) / 7) + 1 === 2) return '成人の日';
+                if (checkM === 2 && checkD === 11) return '建国記念の日';
+                if (checkM === 2 && checkD === 23) return '天皇誕生日';
+                if (checkM === 3 && checkD === vernalEquinoxDay) return '春分の日';
+                if (checkM === 4 && checkD === 29) return '昭和の日';
+                if (checkM === 5 && checkD === 3) return '憲法記念日';
+                if (checkM === 5 && checkD === 4) return 'みどりの日';
+                if (checkM === 5 && checkD === 5) return 'こどもの日';
+                if (checkM === 7 && new Date(year, 6, checkD).getDay() === 1 && Math.floor((checkD - 1) / 7) + 1 === 3) return '海の日';
+                if (checkM === 8 && checkD === 11) return '山の日';
+                if (checkM === 9 && new Date(year, 8, checkD).getDay() === 1 && Math.floor((checkD - 1) / 7) + 1 === 3) return '敬老の日';
+                if (checkM === 9 && checkD === autumnalEquinoxDay) return '秋分の日';
+                if (checkM === 10 && new Date(year, 9, checkD).getDay() === 1 && Math.floor((checkD - 1) / 7) + 1 === 2) return 'スポーツの日';
+                if (checkM === 11 && checkD === 3) return '文化の日';
+                if (checkM === 11 && checkD === 23) return '勤労感謝の日';
+                return null;
+            };
+
+            const direct = baseHoliday(m, day);
+            if (direct) return direct;
+
+            // 国民の休日
+            if (m === 9 && day > 1 && day < 30) {
+                if (baseHoliday(9, day - 1) && baseHoliday(9, day + 1)) {
+                    return '国民の休日';
+                }
+            }
+
+            // 振替休日
+            if (dow !== 0) {
+                let dBack = 1;
+                let hasSundayHoliday = false;
+                while (dBack <= 4) {
+                    const prevDate = new Date(year, month, day - dBack);
+                    const prevH = baseHoliday(prevDate.getMonth() + 1, prevDate.getDate());
+                    if (!prevH) break;
+                    if (prevDate.getDay() === 0) {
+                        hasSundayHoliday = true;
+                        break;
+                    }
+                    dBack++;
+                }
+                if (hasSundayHoliday) return '振替休日';
+            }
+
+            return null;
+        }
+
+        // ==========================================
+        // 3. ユーティリティ関数
+        // ==========================================
+        function formatDateStr(year, month, day) {
+            const m = String(month + 1).padStart(2, '0');
+            const d = String(day).padStart(2, '0');
+            return `${year}-${m}-${d}`;
+        }
+
+        function getTodayStr() {
+            const now = new Date();
+            return formatDateStr(now.getFullYear(), now.getMonth(), now.getDate());
+        }
+
+        function formatDisplayDate(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const dateObj = new Date(y, m - 1, d);
+            const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+            return `${y}年${m}月${d}日 (${weekdays[dateObj.getDay()]})`;
+        }
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/[&<>"']/g, function(m) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+            });
+        }
+
+        function showToast(message, type = 'default') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const bgClass = type === 'error' ? 'bg-red-600 text-white' : 'bg-mono-text text-white';
+            toast.className = `${bgClass} px-4 py-2.5 rounded-full text-xs font-semibold shadow-lg transition-all duration-300 opacity-0 translate-y-2`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', 'translate-y-2');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 2400);
+        }
+
+        function getEventAssignees(ev) {
+            if (Array.isArray(ev.assignees) && ev.assignees.length > 0) {
+                return ev.assignees;
+            }
+            if (typeof ev.author === 'string' && ev.author.trim()) {
+                return ev.author.split(/[、,・\s]+/).filter(Boolean);
+            }
+            return [];
+        }
+
+        // 貸し切り予約の人数内訳テキスト生成（大人 / 中高生 / 小学生 / 未就学児）
+        function formatCharterBreakdown(ev) {
+            if (ev.category !== 'charter') return '';
+            const adults = Number(ev.adults || 0);
+            const juniorHigh = Number(ev.juniorHigh || 0);
+            const elementary = Number(ev.elementary || 0);
+            const preschool = Number(ev.preschool || 0);
+            // 旧データ(children)互換
+            const legacyChildren = Number(ev.children || 0);
+
+            const guestParts = [];
+            if (adults > 0) guestParts.push(`大人${adults}`);
+            if (juniorHigh > 0) guestParts.push(`中高生${juniorHigh}`);
+            if (elementary > 0) guestParts.push(`小学生${elementary}`);
+            if (preschool > 0) guestParts.push(`未就学児${preschool}`);
+            if (guestParts.length === 0 && legacyChildren > 0) {
+                guestParts.push(`子供${legacyChildren}`);
+            }
+
+            const result = [];
+            if (ev.startTime) result.push(`${ev.startTime}〜`);
+            if (guestParts.length > 0) result.push(guestParts.join('・'));
+            return result.join(' ');
+        }
+
+        // ==========================================
+        // 4. Firebase初期化 & リアルタイム同期 + 初期サンプル
+        // ==========================================
+        async function initFirebaseAndSync() {
+            const syncIndicator = document.getElementById('syncIndicator');
+            const syncStatusText = document.getElementById('syncStatusText');
+
+            try {
+                if (typeof __firebase_config === 'undefined') {
+                    throw new Error('Firebase config not found');
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+
+                if (!currentUser) return;
+
+                syncIndicator.classList.remove('bg-gray-400', 'animate-pulse');
+                syncIndicator.classList.add('bg-emerald-500');
+                syncStatusText.textContent = '全員とリアルタイム共有中';
+
+                const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME);
+
+                const initialSnap = await getDocs(eventsColRef);
+                if (initialSnap.empty) {
+                    await seedInitialSampleEvents(eventsColRef);
+                }
+
+                onSnapshot(eventsColRef, (snapshot) => {
+                    const loaded = [];
+                    snapshot.forEach((docSnap) => {
+                        loaded.push({ id: docSnap.id, ...docSnap.data() });
+                    });
+                    loaded.sort((a, b) => {
+                        if (a.date !== b.date) return a.date.localeCompare(b.date);
+                        return (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+                    });
+                    eventsData = loaded;
+                    renderCalendar();
+                    if (selectedDateStr && !document.getElementById('dayModal').classList.contains('hidden')) {
+                        renderDayEventsList(selectedDateStr);
+                    }
+                }, (error) => {
+                    console.error('Firestore snapshot error:', error);
+                    syncIndicator.classList.replace('bg-emerald-500', 'bg-amber-500');
+                    syncStatusText.textContent = '同期エラー（再読み込みしてください）';
+                });
+
+            } catch (err) {
+                console.warn('Offline/Fallback mode:', err);
+                syncIndicator.classList.remove('bg-gray-400', 'animate-pulse');
+                syncIndicator.classList.add('bg-gray-500');
+                syncStatusText.textContent = '共有カレンダー（即時反映モード）';
+                loadFallbackSampleEvents();
+                renderCalendar();
+            }
+        }
+
+        function buildSampleEvents() {
+            const y = currentYear;
+            const m = currentMonth;
+            const lastDay = new Date(y, m + 1, 0).getDate();
+            const d1 = Math.min(5, lastDay);
+            const d2 = Math.min(12, lastDay);
+            const d3 = Math.min(15, lastDay);
+            const d4 = Math.min(22, lastDay);
+            const today = new Date();
+            const dToday = (today.getFullYear() === y && today.getMonth() === m) ? today.getDate() : Math.min(18, lastDay);
+
+            return [
+                {
+                    date: formatDateStr(y, m, d1),
+                    category: 'truck',
+                    title: '駅前マルシェ キッチンカー出店',
+                    startTime: '10:00',
+                    endTime: '16:00',
+                    assignees: ['ひろき', 'しんき'],
+                    memo: '発電機・テント持参。バンズ120食分準備。'
+                },
+                {
+                    date: formatDateStr(y, m, d2),
+                    category: 'charter',
+                    title: '高橋様 ファミリー貸し切り',
+                    startTime: '18:00',
+                    endTime: '',
+                    adults: 10,
+                    juniorHigh: 2,
+                    elementary: 3,
+                    preschool: 1,
+                    assignees: ['りょうや', 'かなめ'],
+                    memo: 'キッズメニュー事前用意あり。17:00からレイアウト変更。'
+                },
+                {
+                    date: formatDateStr(y, m, dToday),
+                    category: 'event',
+                    title: '地域フードフェス イベント出店',
+                    startTime: '11:00',
+                    endTime: '17:00',
+                    assignees: ['ひろき', 'りょうや', 'かなめ'],
+                    memo: '特設ブースA区画。釣銭多めに用意。'
+                },
+                {
+                    date: formatDateStr(y, m, dToday),
+                    category: 'other',
+                    title: '冷蔵庫メンテナンス業者来訪',
+                    startTime: '14:00',
+                    endTime: '15:00',
+                    assignees: ['しんき'],
+                    memo: '裏口から案内してください。'
+                },
+                {
+                    date: formatDateStr(y, m, d3),
+                    category: 'other',
+                    title: '月次棚卸し・大掃除',
+                    startTime: '22:00',
+                    endTime: '23:30',
+                    assignees: ['ひろき', 'しんき', 'りょうや', 'かなめ'],
+                    memo: '閉店後に全員で実施します。'
+                },
+                {
+                    date: formatDateStr(y, m, d4),
+                    category: 'charter',
+                    title: '子ども会 打ち上げ貸し切り',
+                    startTime: '17:30',
+                    endTime: '',
+                    adults: 8,
+                    juniorHigh: 0,
+                    elementary: 12,
+                    preschool: 3,
+                    assignees: ['かなめ', 'しんき'],
+                    memo: 'ソフトドリンク飲み放題プラン。'
+                }
+            ];
+        }
+
+        async function seedInitialSampleEvents(colRef) {
+            const samples = buildSampleEvents();
+            for (const item of samples) {
+                await addDoc(colRef, {
+                    ...item,
+                    createdAt: Date.now()
+                });
+            }
+        }
+
+        function loadFallbackSampleEvents() {
+            eventsData = buildSampleEvents().map((item, idx) => ({
+                id: 'local-' + idx,
+                ...item
+            }));
+        }
+
+        // ==========================================
+        // 5. カレンダー描画ロジック
+        // ==========================================
+        function renderCalendar() {
+            const grid = document.getElementById('calendarGrid');
+            const monthLabel = document.getElementById('currentMonthLabel');
+            monthLabel.textContent = `${currentYear}年 ${currentMonth + 1}月`;
+
+            const monthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+            const monthEvents = eventsData.filter(e => e.date.startsWith(monthPrefix));
+            document.getElementById('count-all').textContent = monthEvents.length;
+            document.getElementById('count-truck').textContent = monthEvents.filter(e => e.category === 'truck').length;
+            document.getElementById('count-charter').textContent = monthEvents.filter(e => e.category === 'charter').length;
+            document.getElementById('count-event').textContent = monthEvents.filter(e => e.category === 'event').length;
+            document.getElementById('count-other').textContent = monthEvents.filter(e => e.category === 'other').length;
+
+            const firstDayOfWeek = new Date(currentYear, currentMonth, 1).getDay();
+            const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            const daysInPrevMonth = new Date(currentYear, currentMonth, 0).getDate();
+
+            const totalCells = Math.ceil((firstDayOfWeek + daysInMonth) / 7) * 7;
+            const todayStr = getTodayStr();
+
+            grid.innerHTML = '';
+
+            for (let i = 0; i < totalCells; i++) {
+                let cellYear = currentYear;
+                let cellMonth = currentMonth;
+                let cellDay = 0;
+                let isCurrentMonth = true;
+
+                if (i < firstDayOfWeek) {
+                    cellDay = daysInPrevMonth - (firstDayOfWeek - 1 - i);
+                    cellMonth = currentMonth - 1;
+                    if (cellMonth < 0) {
+                        cellMonth = 11;
+                        cellYear--;
+                    }
+                    isCurrentMonth = false;
+                } else if (i >= firstDayOfWeek + daysInMonth) {
+                    cellDay = i - (firstDayOfWeek + daysInMonth) + 1;
+                    cellMonth = currentMonth + 1;
+                    if (cellMonth > 11) {
+                        cellMonth = 0;
+                        cellYear++;
+                    }
+                    isCurrentMonth = false;
+                } else {
+                    cellDay = i - firstDayOfWeek + 1;
+                }
+
+                const dateStr = formatDateStr(cellYear, cellMonth, cellDay);
+                const isToday = dateStr === todayStr;
+                const dayOfWeek = i % 7;
+                const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+                const holidayName = getJapaneseHolidayName(cellYear, cellMonth, cellDay);
+
+                const dayEvents = eventsData.filter(ev => {
+                    if (ev.date !== dateStr) return false;
+                    if (activeFilter !== 'all' && ev.category !== activeFilter) return false;
+                    return true;
+                });
+
+                const cell = document.createElement('button');
+                cell.type = 'button';
+                cell.dataset.date = dateStr;
+                
+                let cellBg = 'bg-mono-bg hover:bg-mono-surface';
+                if (!isCurrentMonth) {
+                    cellBg = 'bg-mono-surface/60 hover:bg-mono-subtle/60';
+                } else if (isWeekend || holidayName) {
+                    cellBg = 'bg-[#FAFAFB] hover:bg-mono-subtle/60';
+                }
+
+                cell.className = `calendar-cell ${cellBg} p-1 sm:p-2 flex flex-col items-stretch text-left transition relative group focus:outline-none focus:ring-2 focus:ring-inset focus:ring-mono-text`;
+
+                const dateHeader = document.createElement('div');
+                dateHeader.className = 'flex items-center justify-between gap-0.5 mb-1 min-w-0';
+
+                const leftDateGroup = document.createElement('div');
+                leftDateGroup.className = 'flex items-center gap-1 min-w-0';
+
+                const dayNumSpan = document.createElement('span');
+                if (isToday) {
+                    dayNumSpan.className = 'w-6 h-6 shrink-0 rounded-full bg-mono-text text-white text-xs font-bold flex items-center justify-center shadow-2xs';
+                } else {
+                    const textTone = !isCurrentMonth ? 'text-mono-light' : ((isWeekend || holidayName) ? 'text-mono-muted font-semibold' : 'text-mono-text font-semibold');
+                    dayNumSpan.className = `w-6 h-6 shrink-0 text-xs flex items-center justify-center ${textTone}`;
+                }
+                dayNumSpan.textContent = cellDay;
+                leftDateGroup.appendChild(dayNumSpan);
+
+                // 祝日表記（予定を目立たせるためグレーの控えめなタグ表示）
+                if (holidayName) {
+                    const holidaySpan = document.createElement('span');
+                    holidaySpan.className = 'text-[9px] sm:text-[10px] font-normal text-mono-light truncate leading-none px-1 py-0.5 rounded bg-mono-subtle/80';
+                    holidaySpan.textContent = `祝日(${holidayName})`;
+                    holidaySpan.title = `祝日（${holidayName}）`;
+                    leftDateGroup.appendChild(holidaySpan);
+                }
+
+                dateHeader.appendChild(leftDateGroup);
+
+                const addHint = document.createElement('span');
+                addHint.className = 'hidden sm:inline-flex shrink-0 opacity-0 group-hover:opacity-100 text-[11px] font-bold text-mono-muted bg-mono-subtle w-5 h-5 rounded-full items-center justify-center transition';
+                addHint.textContent = '+';
+                dateHeader.appendChild(addHint);
+
+                cell.appendChild(dateHeader);
+
+                // 予定バッジリスト
+                const eventsListEl = document.createElement('div');
+                eventsListEl.className = 'space-y-1 flex-1 overflow-hidden';
+
+                const maxVisible = window.innerWidth < 640 ? 2 : 3;
+                const visibleEvents = dayEvents.slice(0, maxVisible);
+                const hiddenCount = dayEvents.length - visibleEvents.length;
+
+                visibleEvents.forEach(ev => {
+                    const cat = CATEGORIES[ev.category] || CATEGORIES.other;
+                    const badge = document.createElement('div');
+                    badge.className = `${cat.badgeBg} ${cat.badgeText} px-1.5 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold truncate leading-tight shadow-2xs flex items-center gap-1`;
+                    
+                    let badgeText = escapeHTML(ev.title);
+                    if (ev.category === 'charter') {
+                        const adults = Number(ev.adults || 0);
+                        const jh = Number(ev.juniorHigh || 0);
+                        const el = Number(ev.elementary || 0);
+                        const pre = Number(ev.preschool || 0);
+                        const total = adults + jh + el + pre;
+                        if (total > 0) {
+                            badgeText = `${escapeHTML(ev.title)}(計${total}名)`;
+                        }
+                    }
+
+                    const timePrefix = ev.startTime ? `<span class="opacity-85 font-normal hidden sm:inline">${escapeHTML(ev.startTime)}</span>` : '';
+                    badge.innerHTML = `${timePrefix}<span class="truncate">${badgeText}</span>`;
+                    eventsListEl.appendChild(badge);
+                });
+
+                if (hiddenCount > 0) {
+                    const moreEl = document.createElement('div');
+                    moreEl.className = 'text-[10px] font-bold text-mono-muted pl-1';
+                    moreEl.textContent = `+他${hiddenCount}件`;
+                    eventsListEl.appendChild(moreEl);
+                }
+
+                cell.appendChild(eventsListEl);
+                cell.addEventListener('click', () => openDayModal(dateStr));
+                grid.appendChild(cell);
+            }
+        }
+
+        // ==========================================
+        // 6. 日付モーダル & 予定追加・編集・削除操作
+        // ==========================================
+        function updateCharterTotalDisplay() {
+            const a = Math.max(0, parseInt(document.getElementById('charterAdults').value, 10) || 0);
+            const jh = Math.max(0, parseInt(document.getElementById('charterJuniorHigh').value, 10) || 0);
+            const el = Math.max(0, parseInt(document.getElementById('charterElementary').value, 10) || 0);
+            const pre = Math.max(0, parseInt(document.getElementById('charterPreschool').value, 10) || 0);
+            document.getElementById('charterTotalGuests').textContent = `合計 ${a + jh + el + pre}名`;
+        }
+
+        function updateCategoryFormUI(categoryValue) {
+            const charterPanel = document.getElementById('charterDetailsPanel');
+            const standardTimeField = document.getElementById('standardTimeField');
+
+            if (categoryValue === 'charter') {
+                charterPanel.classList.remove('hidden');
+                standardTimeField.classList.add('hidden');
+                updateCharterTotalDisplay();
+            } else {
+                charterPanel.classList.add('hidden');
+                standardTimeField.classList.remove('hidden');
+            }
+        }
+
+        function syncStaffButtonsUI() {
+            document.querySelectorAll('.staff-btn').forEach(btn => {
+                const name = btn.dataset.staff;
+                const checkEl = btn.querySelector('.staff-check');
+                const isSelected = selectedStaffSet.has(name);
+
+                if (isSelected) {
+                    btn.classList.remove('bg-mono-bg', 'text-mono-text', 'border-mono-border', 'hover:bg-mono-surface');
+                    btn.classList.add('bg-mono-text', 'text-white', 'border-mono-text', 'shadow-2xs');
+                    if (checkEl) checkEl.classList.remove('hidden');
+                } else {
+                    btn.classList.remove('bg-mono-text', 'text-white', 'border-mono-text', 'shadow-2xs');
+                    btn.classList.add('bg-mono-bg', 'text-mono-text', 'border-mono-border', 'hover:bg-mono-surface');
+                    if (checkEl) checkEl.classList.add('hidden');
+                }
+            });
+        }
+
+        function openDayModal(dateStr) {
+            selectedDateStr = dateStr;
+            armedDeleteId = null;
+            if (armedDeleteTimer) clearTimeout(armedDeleteTimer);
+
+            document.getElementById('modalDateTitle').textContent = formatDisplayDate(dateStr);
+
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const holidayName = getJapaneseHolidayName(y, m - 1, d);
+            const holidayBadge = document.getElementById('modalHolidayBadge');
+            if (holidayName) {
+                holidayBadge.textContent = `祝日（${holidayName}）`;
+                holidayBadge.classList.remove('hidden');
+            } else {
+                holidayBadge.classList.add('hidden');
+            }
+            
+            resetEventForm();
+            renderDayEventsList(dateStr);
+
+            const modal = document.getElementById('dayModal');
+            modal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeDayModal() {
+            const modal = document.getElementById('dayModal');
+            modal.classList.add('hidden');
+            document.body.style.overflow = '';
+            selectedDateStr = null;
+            armedDeleteId = null;
+            if (armedDeleteTimer) clearTimeout(armedDeleteTimer);
+        }
+
+        // 登録済み予定カードのレンダリング（右上「編集」「削除」直接配置 + 左スワイプ削除対応）
+        function renderDayEventsList(dateStr) {
+            const listEl = document.getElementById('dayEventsList');
+            const countEl = document.getElementById('dayEventCount');
+            const dayEvents = eventsData.filter(e => e.date === dateStr);
+
+            countEl.textContent = `${dayEvents.length}件`;
+            listEl.innerHTML = '';
+
+            if (dayEvents.length === 0) {
+                listEl.innerHTML = `
+                    <div class="py-6 px-4 rounded-2xl border border-dashed border-mono-border bg-mono-surface/50 text-center">
+                        <p class="text-xs font-medium text-mono-muted">この日の予定はまだ登録されていません</p>
+                        <p class="text-[11px] text-mono-light mt-0.5">下のフォームから新しい予定を追加できます</p>
+                    </div>
+                `;
+                return;
+            }
+
+            dayEvents.forEach(ev => {
+                const cat = CATEGORIES[ev.category] || CATEGORIES.other;
+                const assignees = getEventAssignees(ev);
+                const charterBreakdown = formatCharterBreakdown(ev);
+
+                let timeAndPeopleText = '終日 / 時間未定';
+                if (ev.category === 'charter' && charterBreakdown) {
+                    timeAndPeopleText = charterBreakdown;
+                } else if (ev.startTime) {
+                    timeAndPeopleText = `${ev.startTime}${ev.endTime ? ' 〜 ' + ev.endTime : ' 〜'}`;
+                }
+
+                const assigneesBadgesHTML = assignees.length > 0
+                    ? assignees.map(name => `<span class="px-2 py-0.5 rounded-md bg-mono-bg border border-mono-border text-[10px] font-bold text-mono-text">${escapeHTML(name)}</span>`).join('')
+                    : `<span class="text-[11px] text-mono-light">未指定</span>`;
+
+                const isArmed = armedDeleteId === ev.id;
+
+                // スワイプ削除用アウターラッパー
+                const swipeWrapper = document.createElement('div');
+                swipeWrapper.className = 'relative rounded-2xl overflow-hidden bg-red-600 select-none';
+
+                // スワイプ時に背面に現れる赤い削除エリア
+                const swipeBgAction = document.createElement('button');
+                swipeBgAction.type = 'button';
+                swipeBgAction.className = 'absolute inset-y-0 right-0 w-24 bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex flex-col items-center justify-center gap-1 transition';
+                swipeBgAction.innerHTML = `
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                    </svg>
+                    <span>削除する</span>
+                `;
+                swipeBgAction.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    executeImmediateDelete(ev.id);
+                });
+
+                // 前面の予定カード本体
+                const card = document.createElement('div');
+                card.className = `swipe-card-inner relative z-10 p-3.5 rounded-2xl border ${cat.softBorder} ${cat.softBg} transition`;
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${cat.badgeBg} ${cat.badgeText}">
+                                ${cat.label}
+                            </span>
+                            <span class="text-xs font-bold text-mono-text break-words">${escapeHTML(timeAndPeopleText)}</span>
+                        </div>
+
+                        <!-- 右上に「編集」と「削除」ボタンを横並びで直接配置 -->
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button type="button" class="edit-ev-btn px-2.5 py-1.5 rounded-xl bg-mono-bg border border-mono-border text-[11px] font-bold text-mono-text hover:bg-mono-subtle active:scale-95 transition shadow-2xs">
+                                編集
+                            </button>
+                            <button type="button" class="quick-del-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition active:scale-95 shadow-2xs ${isArmed ? 'bg-red-600 text-white border border-red-600 animate-pulse' : 'bg-mono-bg border border-red-200 text-red-600 hover:bg-red-50'}">
+                                ${isArmed ? '本当に削除？' : '削除'}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="mt-1.5">
+                        <h4 class="text-sm font-bold text-mono-text break-words">${escapeHTML(ev.title)}</h4>
+                        ${ev.memo ? `<p class="text-xs text-mono-muted mt-1 whitespace-pre-line break-words">${escapeHTML(ev.memo)}</p>` : ''}
+                        <div class="mt-2.5 flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[11px] font-medium text-mono-muted mr-0.5">担当:</span>
+                            ${assigneesBadgesHTML}
+                        </div>
+                    </div>
+                `;
+
+                // 編集ボタンクリック
+                card.querySelector('.edit-ev-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    startEditEvent(ev);
+                });
+
+                // 右上「削除」ボタン（1回目タップで確認状態 → 2回目タップで即削除＆カレンダー復帰）
+                card.querySelector('.quick-del-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (armedDeleteId === ev.id) {
+                        executeImmediateDelete(ev.id);
+                    } else {
+                        armedDeleteId = ev.id;
+                        if (armedDeleteTimer) clearTimeout(armedDeleteTimer);
+                        armedDeleteTimer = setTimeout(() => {
+                            armedDeleteId = null;
+                            if (selectedDateStr) renderDayEventsList(selectedDateStr);
+                        }, 3500);
+                        renderDayEventsList(selectedDateStr);
+                    }
+                });
+
+                // スマホ・タッチ対応の左横スワイプジェスチャー実装
+                let startX = 0;
+                let currentTranslateX = 0;
+                let isSwiping = false;
+
+                card.addEventListener('touchstart', (e) => {
+                    if (e.touches.length !== 1) return;
+                    startX = e.touches[0].clientX;
+                    isSwiping = true;
+                    card.classList.add('dragging');
+                }, { passive: true });
+
+                card.addEventListener('touchmove', (e) => {
+                    if (!isSwiping) return;
+                    const diffX = e.touches[0].clientX - startX;
+                    if (diffX < 0) {
+                        currentTranslateX = Math.max(-96, diffX);
+                        card.style.transform = `translateX(${currentTranslateX}px)`;
+                    } else if (currentTranslateX < 0) {
+                        currentTranslateX = Math.min(0, currentTranslateX + diffX);
+                        card.style.transform = `translateX(${currentTranslateX}px)`;
+                    }
+                }, { passive: true });
+
+                card.addEventListener('touchend', () => {
+                    if (!isSwiping) return;
+                    isSwiping = false;
+                    card.classList.remove('dragging');
+                    if (currentTranslateX <= -48) {
+                        currentTranslateX = -96;
+                        card.style.transform = 'translateX(-96px)';
+                    } else {
+                        currentTranslateX = 0;
+                        card.style.transform = 'translateX(0px)';
+                    }
+                });
+
+                swipeWrapper.appendChild(swipeBgAction);
+                swipeWrapper.appendChild(card);
+                listEl.appendChild(swipeWrapper);
+            });
+        }
+
+        // 即時削除処理（削除完了後に自動でカレンダー画面へ戻る）
+        async function executeImmediateDelete(targetId) {
+            if (!targetId) return;
+            armedDeleteId = null;
+            if (armedDeleteTimer) clearTimeout(armedDeleteTimer);
+
+            try {
+                if (db && currentUser) {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME, targetId);
+                    await deleteDoc(docRef);
+                } else {
+                    eventsData = eventsData.filter(item => item.id !== targetId);
+                    renderCalendar();
+                }
+                showToast('予定を削除しました');
+                // 削除完了後、自動的にカレンダー画面に戻る
+                closeDayModal();
+            } catch (err) {
+                console.error('Delete error:', err);
+                showToast('削除に失敗しました', 'error');
+            }
+        }
+
+        function resetEventForm() {
+            document.getElementById('editingEventId').value = '';
+            document.getElementById('formModeTitle').innerHTML = `
+                <span class="w-5 h-5 rounded-full bg-mono-text text-white text-xs flex items-center justify-center">+</span>
+                <span>新しい予定を追加</span>
+            `;
+            document.getElementById('cancelEditBtn').classList.add('hidden');
+            document.getElementById('submitEventBtn').textContent = 'この内容で登録する';
+
+            const defaultRadio = document.querySelector('input[name="category"][value="truck"]');
+            if (defaultRadio) defaultRadio.checked = true;
+            updateCategoryFormUI('truck');
+
+            document.getElementById('eventTitle').value = '';
+            document.getElementById('eventStartTime').value = '';
+            document.getElementById('eventEndTime').value = '';
+            document.getElementById('charterStartTime').value = '';
+            document.getElementById('charterAdults').value = '0';
+            document.getElementById('charterJuniorHigh').value = '0';
+            document.getElementById('charterElementary').value = '0';
+            document.getElementById('charterPreschool').value = '0';
+            updateCharterTotalDisplay();
+            document.getElementById('eventMemo').value = '';
+
+            selectedStaffSet.clear();
+            syncStaffButtonsUI();
+        }
+
+        function startEditEvent(ev) {
+            document.getElementById('editingEventId').value = ev.id;
+            document.getElementById('formModeTitle').innerHTML = `
+                <span class="w-5 h-5 rounded-full bg-mono-muted text-white text-xs flex items-center justify-center">✎</span>
+                <span>予定を編集</span>
+            `;
+            document.getElementById('cancelEditBtn').classList.remove('hidden');
+            document.getElementById('submitEventBtn').textContent = '変更を保存する';
+
+            const catValue = ev.category || 'other';
+            const radio = document.querySelector(`input[name="category"][value="${catValue}"]`);
+            if (radio) radio.checked = true;
+            updateCategoryFormUI(catValue);
+
+            document.getElementById('eventTitle').value = ev.title || '';
+            document.getElementById('eventStartTime').value = ev.startTime || '';
+            document.getElementById('eventEndTime').value = ev.endTime || '';
+            document.getElementById('charterStartTime').value = ev.startTime || '';
+            document.getElementById('charterAdults').value = ev.adults !== undefined ? String(ev.adults) : '0';
+            document.getElementById('charterJuniorHigh').value = ev.juniorHigh !== undefined ? String(ev.juniorHigh) : '0';
+            document.getElementById('charterElementary').value = ev.elementary !== undefined ? String(ev.elementary) : (ev.children !== undefined ? String(ev.children) : '0');
+            document.getElementById('charterPreschool').value = ev.preschool !== undefined ? String(ev.preschool) : '0';
+            updateCharterTotalDisplay();
+            document.getElementById('eventMemo').value = ev.memo || '';
+
+            selectedStaffSet = new Set(getEventAssignees(ev));
+            syncStaffButtonsUI();
+
+            document.getElementById('eventFormSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        // フォーム送信（新規登録 / 変更保存後に自動でカレンダー画面に戻る）
+        async function handleFormSubmit(e) {
+            e.preventDefault();
+            if (!selectedDateStr) return;
+
+            const editingId = document.getElementById('editingEventId').value;
+            const category = document.querySelector('input[name="category"]:checked')?.value || 'other';
+            const title = document.getElementById('eventTitle').value.trim();
+            const memo = document.getElementById('eventMemo').value.trim();
+            const assignees = STAFF_LIST.filter(name => selectedStaffSet.has(name));
+
+            if (!title) {
+                showToast('予定タイトルを入力してください', 'error');
+                return;
+            }
+            if (assignees.length === 0) {
+                showToast('担当者を1名以上選択してください', 'error');
+                return;
+            }
+
+            let startTime = '';
+            let endTime = '';
+            let adults = 0;
+            let juniorHigh = 0;
+            let elementary = 0;
+            let preschool = 0;
+
+            if (category === 'charter') {
+                startTime = document.getElementById('charterStartTime').value;
+                adults = Math.max(0, parseInt(document.getElementById('charterAdults').value, 10) || 0);
+                juniorHigh = Math.max(0, parseInt(document.getElementById('charterJuniorHigh').value, 10) || 0);
+                elementary = Math.max(0, parseInt(document.getElementById('charterElementary').value, 10) || 0);
+                preschool = Math.max(0, parseInt(document.getElementById('charterPreschool').value, 10) || 0);
+            } else {
+                startTime = document.getElementById('eventStartTime').value;
+                endTime = document.getElementById('eventEndTime').value;
+            }
+
+            const payload = {
+                date: selectedDateStr,
+                category,
+                title,
+                startTime,
+                endTime,
+                adults,
+                juniorHigh,
+                elementary,
+                preschool,
+                assignees,
+                memo,
+                updatedAt: Date.now()
+            };
+
+            const submitBtn = document.getElementById('submitEventBtn');
+            submitBtn.disabled = true;
+
+            try {
+                if (db && currentUser) {
+                    const eventsColRef = collection(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME);
+                    if (editingId) {
+                        const docRef = doc(db, 'artifacts', appId, 'public', 'data', COLLECTION_NAME, editingId);
+                        await updateDoc(docRef, payload);
+                        showToast('変更を保存しました');
+                    } else {
+                        await addDoc(eventsColRef, { ...payload, createdAt: Date.now() });
+                        showToast('予定を登録しました');
+                    }
+                } else {
+                    if (editingId) {
+                        const idx = eventsData.findIndex(item => item.id === editingId);
+                        if (idx !== -1) eventsData[idx] = { ...eventsData[idx], ...payload };
+                        showToast('変更を保存しました');
+                    } else {
+                        eventsData.push({ id: 'local-' + Date.now(), ...payload });
+                        showToast('予定を登録しました');
+                    }
+                    renderCalendar();
+                }
+
+                // 登録・保存完了後、自動的にカレンダー画面に戻る
+                closeDayModal();
+            } catch (err) {
+                console.error('Save error:', err);
+                showToast('保存に失敗しました。通信状況を確認してください', 'error');
+            } finally {
+                submitBtn.disabled = false;
+            }
+        }
+
+        // ==========================================
+        // 7. イベントリスナー登録
+        // ==========================================
+        function bindUIEvents() {
+            document.getElementById('prevMonthBtn').addEventListener('click', () => {
+                currentMonth--;
+                if (currentMonth < 0) {
+                    currentMonth = 11;
+                    currentYear--;
+                }
+                renderCalendar();
+            });
+
+            document.getElementById('nextMonthBtn').addEventListener('click', () => {
+                currentMonth++;
+                if (currentMonth > 11) {
+                    currentMonth = 0;
+                    currentYear++;
+                }
+                renderCalendar();
+            });
+
+            document.getElementById('todayBtn').addEventListener('click', () => {
+                const now = new Date();
+                currentYear = now.getFullYear();
+                currentMonth = now.getMonth();
+                renderCalendar();
+            });
+
+            // フィルターチップ
+            document.querySelectorAll('.filter-chip').forEach(chip => {
+                chip.addEventListener('click', () => {
+                    activeFilter = chip.dataset.filter;
+                    
+                    document.querySelectorAll('.filter-chip').forEach(c => {
+                        const isTarget = c === chip;
+                        if (isTarget) {
+                            c.classList.remove('bg-mono-bg', 'text-mono-text', 'border-mono-border', 'hover:bg-mono-surface');
+                            c.classList.add('bg-mono-text', 'text-white', 'border-mono-text');
+                            const badge = c.querySelector('span:last-child');
+                            if (badge) {
+                                badge.classList.remove('bg-mono-subtle', 'text-mono-muted');
+                                badge.classList.add('bg-white/20', 'text-white');
+                            }
+                        } else {
+                            c.classList.remove('bg-mono-text', 'text-white', 'border-mono-text');
+                            c.classList.add('bg-mono-bg', 'text-mono-text', 'border-mono-border', 'hover:bg-mono-surface');
+                            const badge = c.querySelector('span:last-child');
+                            if (badge) {
+                                badge.classList.remove('bg-white/20', 'text-white');
+                                badge.classList.add('bg-mono-subtle', 'text-mono-muted');
+                            }
+                        }
+                    });
+
+                    renderCalendar();
+                });
+            });
+
+            // モーダル閉じる
+            document.getElementById('closeModalBtn').addEventListener('click', closeDayModal);
+            document.getElementById('modalBackdrop').addEventListener('click', closeDayModal);
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !document.getElementById('dayModal').classList.contains('hidden')) {
+                    closeDayModal();
+                }
+            });
+
+            // フォーム送信・編集キャンセル
+            document.getElementById('eventForm').addEventListener('submit', handleFormSubmit);
+            document.getElementById('cancelEditBtn').addEventListener('click', resetEventForm);
+
+            // カテゴリー切り替え
+            document.querySelectorAll('input[name="category"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    updateCategoryFormUI(e.target.value);
+                });
+            });
+
+            // 貸し切り予約人数ステッパー（大人・中高生・小学生・未就学児）
+            document.querySelectorAll('[data-stepper]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const targetId = btn.dataset.stepper;
+                    const delta = parseInt(btn.dataset.delta, 10) || 0;
+                    const inputEl = document.getElementById(targetId);
+                    if (!inputEl) return;
+                    const currentVal = parseInt(inputEl.value, 10) || 0;
+                    inputEl.value = Math.max(0, Math.min(200, currentVal + delta));
+                    updateCharterTotalDisplay();
+                });
+            });
+
+            document.querySelectorAll('.charter-count-input').forEach(input => {
+                input.addEventListener('input', updateCharterTotalDisplay);
+            });
+
+            // 担当者4名の複数選択トグルボタン
+            document.querySelectorAll('.staff-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const staffName = btn.dataset.staff;
+                    if (!staffName) return;
+                    if (selectedStaffSet.has(staffName)) {
+                        selectedStaffSet.delete(staffName);
+                    } else {
+                        selectedStaffSet.add(staffName);
+                    }
+                    syncStaffButtonsUI();
+                });
+            });
+
+            let resizeTimer;
+            window.addEventListener('resize', () => {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(renderCalendar, 150);
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            bindUIEvents();
+            renderCalendar();
+            initFirebaseAndSync();
+        });
+    </script>
+</body>
+</html>
